@@ -1,0 +1,294 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model addresses {
+  id          String  @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id     String  @db.Uuid
+  label       String?
+  line1       String
+  line2       String?
+  city        String
+  state       String
+  postal_code String
+  country     String  @default("IN") @db.Char(2)
+  is_default  Boolean @default(false)
+  users       users   @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model buyer_profiles {
+  user_id             String    @id @db.Uuid
+  date_of_birth       DateTime? @db.Date
+  gender_presentation String?
+  measurements        Json      @default("{}")
+  size_preferences    Json      @default("{}")
+  budget_min_minor    BigInt?
+  budget_max_minor    BigInt?
+  users               users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model categories {
+  id               String             @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  parent_id        String?            @db.Uuid
+  slug             String             @unique
+  name             String
+  path             String
+  size_chart_id    String?            @db.Uuid
+  categories       categories?        @relation("categoriesTocategories", fields: [parent_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  other_categories categories[]       @relation("categoriesTocategories")
+  commission_plans commission_plans[]
+  products         products[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model commission_plans {
+  id             String      @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  name           String
+  rate_bps       Int
+  flat_fee_minor BigInt      @default(0)
+  min_fee_minor  BigInt      @default(0)
+  max_fee_minor  BigInt?
+  category_id    String?     @db.Uuid
+  is_default     Boolean     @default(false)
+  effective_from DateTime    @default(now()) @db.Timestamptz(6)
+  effective_to   DateTime?   @db.Timestamptz(6)
+  categories     categories? @relation(fields: [category_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  sellers        sellers[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model ledger_entries {
+  id           BigInt   @id @default(autoincrement())
+  txn_id       String   @db.Uuid
+  account      String
+  direction    String   @db.Char(1)
+  amount_minor BigInt
+  currency     String   @db.Char(3)
+  ref_type     String
+  ref_id       String   @db.Uuid
+  created_at   DateTime @default(now()) @db.Timestamptz(6)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model order_items {
+  id                        String           @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  suborder_id               String           @db.Uuid
+  variant_id                String           @db.Uuid
+  product_snapshot          Json
+  unit_price_minor          BigInt
+  quantity                  Int
+  line_total_minor          BigInt
+  recommendation_id         String?          @db.Uuid
+  recommendation_confidence Decimal?         @db.Decimal(4, 3)
+  seller_suborders          seller_suborders @relation(fields: [suborder_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  product_variants          product_variants @relation(fields: [variant_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model orders {
+  id                   String             @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  order_number         String             @unique
+  buyer_id             String             @db.Uuid
+  status               order_status       @default(PENDING_PAYMENT)
+  currency             String             @default("INR") @db.Char(3)
+  items_total_minor    BigInt
+  shipping_total_minor BigInt             @default(0)
+  tax_total_minor      BigInt             @default(0)
+  discount_total_minor BigInt             @default(0)
+  grand_total_minor    BigInt
+  shipping_address     Json
+  placed_at            DateTime?          @db.Timestamptz(6)
+  created_at           DateTime           @default(now()) @db.Timestamptz(6)
+  users                users              @relation(fields: [buyer_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  seller_suborders     seller_suborders[]
+}
+
+model product_images {
+  id          String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  product_id  String   @db.Uuid
+  storage_key String
+  position    Int      @default(0)
+  is_primary  Boolean  @default(false)
+  alt_text    String?
+  products    products @relation(fields: [product_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model product_variants {
+  id               String        @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  product_id       String        @db.Uuid
+  sku              String        @unique
+  option_values    Json
+  price_minor      BigInt
+  compare_at_minor BigInt?
+  currency         String        @default("INR") @db.Char(3)
+  stock_qty        Int           @default(0)
+  reserved_qty     Int           @default(0)
+  measurements     Json          @default("{}")
+  weight_g         Int?
+  is_active        Boolean       @default(true)
+  order_items      order_items[]
+  products         products      @relation(fields: [product_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model products {
+  id               String                 @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  seller_id        String                 @db.Uuid
+  category_id      String                 @db.Uuid
+  title            String
+  slug             String                 @unique
+  description      String?
+  brand            String?
+  status           product_status         @default(DRAFT)
+  style_tags       String[]               @default([])
+  occasion_tags    String[]               @default([])
+  pattern          String?
+  fabric           String?
+  dominant_lab     Float[]                @db.Real
+  palette          Json                   @default("[]")
+  color_season     String[]               @default([])
+  image_embedding  Unsupported("vector")?
+  text_embedding   Unsupported("vector")?
+  attributes       Json                   @default("{}")
+  published_at     DateTime?              @db.Timestamptz(6)
+  created_at       DateTime               @default(now()) @db.Timestamptz(6)
+  product_images   product_images[]
+  product_variants product_variants[]
+  categories       categories             @relation(fields: [category_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  sellers          sellers                @relation(fields: [seller_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model seller_suborders {
+  id                    String          @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  order_id              String          @db.Uuid
+  seller_id             String          @db.Uuid
+  status                suborder_status @default(PLACED)
+  subtotal_minor        BigInt
+  shipping_minor        BigInt          @default(0)
+  commission_rate_bps   Int
+  commission_flat_minor BigInt          @default(0)
+  commission_minor      BigInt
+  gateway_fee_minor     BigInt          @default(0)
+  payout_minor          BigInt
+  payout_id             String?         @db.Uuid
+  tracking_number       String?
+  carrier               String?
+  order_items           order_items[]
+  orders                orders          @relation(fields: [order_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  sellers               sellers         @relation(fields: [seller_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([order_id, seller_id])
+}
+
+model sellers {
+  id                 String             @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id            String             @unique @db.Uuid
+  display_name       String
+  slug               String             @unique
+  legal_name         String
+  gstin              String?
+  pan                String?
+  kyc                kyc_status         @default(PENDING)
+  commission_plan_id String             @db.Uuid
+  payout_account_ref String?
+  payout_cycle_days  Int                @default(7)
+  rating_avg         Decimal            @default(0) @db.Decimal(3, 2)
+  rating_count       Int                @default(0)
+  return_rate_30d    Decimal            @default(0) @db.Decimal(5, 4)
+  is_active          Boolean            @default(false)
+  onboarded_at       DateTime?          @db.Timestamptz(6)
+  products           products[]
+  seller_suborders   seller_suborders[]
+  commission_plans   commission_plans   @relation(fields: [commission_plan_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users              users              @relation(fields: [user_id], references: [id], onUpdate: NoAction)
+}
+
+model user_roles {
+  user_id    String    @db.Uuid
+  role       user_role
+  granted_at DateTime  @default(now()) @db.Timestamptz(6)
+  users      users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([user_id, role])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model users {
+  id             String          @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  email          String?         @unique
+  phone_e164     String?         @unique
+  password_hash  String?
+  full_name      String
+  avatar_url     String?
+  locale         String          @default("en-IN")
+  is_active      Boolean         @default(true)
+  mfa_secret     String?
+  created_at     DateTime        @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime        @default(now()) @db.Timestamptz(6)
+  addresses      addresses[]
+  buyer_profiles buyer_profiles?
+  orders         orders[]
+  sellers        sellers?
+  user_roles     user_roles[]
+}
+
+enum kyc_status {
+  PENDING
+  SUBMITTED
+  VERIFIED
+  REJECTED
+}
+
+enum order_status {
+  PENDING_PAYMENT
+  PAID
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  REFUNDED
+}
+
+enum payout_status {
+  SCHEDULED
+  PROCESSING
+  PAID
+  FAILED
+  ON_HOLD
+}
+
+enum product_status {
+  DRAFT
+  ACTIVE
+  PAUSED
+  ARCHIVED
+}
+
+enum suborder_status {
+  PLACED
+  ACCEPTED
+  PACKED
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  RETURNED
+}
+
+enum undertone {
+  COOL
+  WARM
+  NEUTRAL
+  OLIVE
+}
+
+enum user_role {
+  BUYER
+  SELLER
+  TAILOR
+  ADMIN
+  SUPPORT
+}
